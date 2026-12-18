@@ -221,17 +221,7 @@
         const cropRules=localRules.filter(r=>r.target==='agriculture');
         const homeRules=localRules.filter(r=>r.target==='habitability');
         const capacityRules=localRules.filter(r=>r.target==='capacity');
-        const sampleSoc:Record<string,number>={temperature:0,rainfall:0,climate:0,biome:0,slope:0,coastal:0};
         function localValue(i:number,value:number,rules:LocalRule[],upper:number){
-            // Prototype: delegate to the shared conditional evaluator when
-            // ModManifest is loaded; keep the inline loop as fallback until
-            // the worker import list + cache stamps are synced in production.
-            const apply=(G as {ModManifest?:{applyConditional?:(v:number,s:Readonly<Record<string,number>>,r:LocalRule[],u:number)=>number}}).ModManifest?.applyConditional;
-            if(apply){
-                sampleSoc.temperature=T[i]; sampleSoc.rainfall=Pr[i]; sampleSoc.climate=kop[i];
-                sampleSoc.biome=biome[i]; sampleSoc.slope=slopeN[i]; sampleSoc.coastal=Number(!!oceanCoast[i]);
-                return apply(value,sampleSoc,rules,upper);
-            }
             for(const rule of rules){
                 const v=rule.field==='temperature'?T[i]:rule.field==='rainfall'?Pr[i]:
                     rule.field==='climate'?kop[i]:rule.field==='biome'?biome[i]:

@@ -32,7 +32,7 @@
         scope:'wizard',type:'number',label,validate:v=>/^[0-9]{1,8}(?:[.][0-9]{1,6})?$/.test(v)&&+v>=min&&+v<=max&&(!integer||Number.isInteger(+v))
     });
     // One catalog row per simulation channel: validation, cfg naming and
-    // application all derive from this single table (prototype, see docs).
+    // application all derive from this single table.
     type Channel = Readonly<{key:string;cfg:string;label:string;min:number;max:number;integer?:boolean;mode:'set'|'multiply'}>;
     const CHANNELS: readonly Channel[] = Object.freeze(([
         {key:'agriculture.soilExponent',cfg:'soilExponent',label:'土壤敏感度',min:0.1,max:3,mode:'set'},
@@ -128,8 +128,8 @@
             }else target[c.cfg]=value;
         }
     }
-    // Prototype: one conditional evaluator for region-style rules, plus
-    // static conflict reports. Deterministic: no RNG is consulted here.
+    // One conditional evaluator for region-style rules, plus static
+    // conflict reports. Deterministic: no RNG is consulted here.
     function applyConditional(value:number, sample:Readonly<Record<string,number>>, rules:readonly Region[], upper:number):number{
         let v=value;
         for(const rule of rules){
