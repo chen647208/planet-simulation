@@ -399,3 +399,47 @@ test('channel catalog: a multiply channel scales the questionnaire-derived cfg v
     assert.equal(target.lakeFactor,1.1);
     assert.ok(M.CHANNELS.some(c=>c.key==='water.lakeFactor'&&c.mode==='multiply'));
 });
+
+test('conditional evaluator: overlapping rules compose in declared order, disjoint cells unaffected',()=>{
+    const M=env.ModManifest;
+    const a=mod('a',{regions:[{target:'agriculture',field:'temperature',low:10,high:25,factor:1.5,offset:0}]});
+    const b=mod('b',{loadAfter:['a'],regions:[{target:'agriculture',field:'temperature',low:20,high:30,factor:0.5,offset:0.1}]});
+    const plan=M.plan([a,b]);
+    const rules=plan.regions;
+    const near=(got,want)=>assert.ok(Math.abs(got-want)<1e-12,got+' != '+want);
+    near(M.applyConditional(0.4,{temperature:22},rules,1),0.4); // 0.4*1.5=0.6, then 0.6*0.5+0.1=0.4
+    near(M.applyConditional(0.4,{temperature:15},rules,1),0.6);
+    near(M.applyConditional(0.4,{temperature:28},rules,1),0.3);
+    assert.equal(M.applyConditional(0.4,{temperature:35},rules,1),0.4);
+    assert.equal(M.applyConditional(0.4,{},rules,1),0.4);
+    assert.equal(M.applyConditional(0.9,{temperature:15},rules,1),1); // clamped to upper
+});
+
+test('overlap report: same-field intersections are named, cross-field pairs are flagged indeterminate',()=>{
+    const M=env.ModManifest;
+    const a=mod('a',{regions:[{target:'agriculture',field:'temperature',low:10,high:25,factor:1.5,offset:0}]});
+    const b=mod('b',{loadAfter:['a'],regions:[{target:'agriculture',field:'temperature',low:20,high:30,factor:0.5,offset:0.1}]});
+    const far=mod('far',{regions:[{target:'agriculture',field:'temperature',low:40,high:50,factor:2,offset:0}]});
+    const rain=mod('rain',{regions:[{target:'agriculture',field:'rainfall',low:800,high:1200,factor:1.2,offset:0}]});
+    const other=mod('other',{regions:[{target:'habitability',field:'temperature',low:10,high:25,factor:1.1,offset:0}]});
+    const report=M.overlapReport([a,b,far,rain,other],'1.7.0.4');
+    const hit=report.find(r=>r.kind==='overlap');
+    assert.deepEqual([hit.from,hit.to,hit.field,hit.low,hit.high],['a','b','temperature',20,25]);
+    assert.ok(!report.some(r=>r.kind==='overlap'&&r.to==='far'));
+    assert.ok(report.some(r=>r.kind==='cross-field'&&r.to==='rain'));
+    assert.ok(!report.some(r=>r.target==='habitability'));
+});
+
+test('pool report: a second pack dilutes mod-internal selection share',()=>{
+    const G={URL,TextEncoder,TextDecoder,Military:{validateRules:()=>({})}};
+    G.self=G.window=G;
+    for(const script of ['core/human-rules','core/mod-manifest'])
+        vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../site/engine/'+script+'.js'),'utf8'),G);
+    const M=G.ModManifest, base=sample('estuary');
+    const cloned=JSON.parse(JSON.stringify(base.libraries[0])); cloned.id='other.delta';
+    const second=mod('other',{libraries:[cloned]});
+    const report=M.poolReport([base,second],'1.7.0.4').filter(r=>r.kind==='culture');
+    const mine=report.find(r=>r.id==='estuary.delta');
+    assert.equal(mine.alone,1);
+    assert.equal(mine.combined,0.5);
+});

@@ -128,6 +128,49 @@
             }else target[c.cfg]=value;
         }
     }
+    // Prototype: one conditional evaluator for region-style rules, plus
+    // static conflict reports. Deterministic: no RNG is consulted here.
+    function applyConditional(value:number, sample:Readonly<Record<string,number>>, rules:readonly Region[], upper:number):number{
+        let v=value;
+        for(const rule of rules){
+            const field=sample[rule.field];
+            if(field===undefined||Number.isNaN(field))continue;
+            if(field>=rule.low&&field<=rule.high)v=Math.max(0,Math.min(upper,v*rule.factor+rule.offset));
+        }
+        return v;
+    }
+    type Overlap = Readonly<{target:string;from:string;to:string;kind:'overlap'|'cross-field';field?:string;low?:number;high?:number}>;
+    function overlapReport(items:unknown, game:string|typeof snapshot):readonly Overlap[]{
+        const tagged=resolve(items,game).flatMap(m=>(m.regions??[]).map(rule=>({owner:m.id,rule})));
+        const out:Overlap[]=[];
+        for(let a=0;a<tagged.length;a++)for(let b=a+1;b<tagged.length;b++){
+            const A=tagged[a],B=tagged[b];
+            if(A.rule.target!==B.rule.target)continue;
+            if(A.rule.field===B.rule.field){
+                const low=Math.max(A.rule.low,B.rule.low),high=Math.min(A.rule.high,B.rule.high);
+                if(low<=high)out.push(Object.freeze({target:A.rule.target,from:A.owner,to:B.owner,kind:'overlap' as const,field:A.rule.field,low,high}));
+            }else out.push(Object.freeze({target:A.rule.target,from:A.owner,to:B.owner,kind:'cross-field' as const}));
+        }
+        return Object.freeze(out);
+    }
+    type PoolShare = Readonly<{kind:string;id:string;owner:string;alone:number;combined:number}>;
+    // Mod-internal pool dilution: share of one entry among mod-added entries
+    // of the same kind, with only its own pack present vs. the full combination.
+    function poolReport(items:unknown, game:string|typeof snapshot):readonly PoolShare[]{
+        const ordered=resolve(items,game);
+        const totals=new Map<string,number>();
+        for(const m of ordered)for(const lib of m.libraries??[])totals.set(lib.kind,(totals.get(lib.kind)??0)+1);
+        const out:PoolShare[]=[];
+        for(const m of ordered){
+            const own=new Map<string,number>();
+            for(const lib of m.libraries??[])own.set(lib.kind,(own.get(lib.kind)??0)+1);
+            for(const lib of m.libraries??[]){
+                const total=totals.get(lib.kind)!,mine=own.get(lib.kind)!;
+                out.push(Object.freeze({kind:lib.kind,id:lib.id,owner:m.id,alone:1/mine,combined:1/total}));
+            }
+        }
+        return Object.freeze(out);
+    }
     // World summary API v1. Only named numbers cross the boundary.
     const collections = Object.freeze(['cities','countries','provinces','cultures','languages','religions',
         'species','tribes','forts','heritage','naturals','works','wonders','bridges','rivers','smallLakes','deltas','plates']);
@@ -513,5 +556,5 @@
             ? Object.fromEntries(Object.keys(v).sort().map(k => [k,v[k]])) : v);
         return stable(a) === stable(b);
     }
-    Object.assign(G, {ModManifest: Object.freeze({ SCHEMA, CHANNELS, applyChannels, plan, settings, inputs, scopes, evaluate, capabilities, describe, pick, analyze, restore, equivalent, validate, parse, resolve, compile, unpack, presets })});
+    Object.assign(G, {ModManifest: Object.freeze({ SCHEMA, CHANNELS, applyChannels, applyConditional, overlapReport, poolReport, plan, settings, inputs, scopes, evaluate, capabilities, describe, pick, analyze, restore, equivalent, validate, parse, resolve, compile, unpack, presets })});
 })(globalThis);
