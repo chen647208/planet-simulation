@@ -555,39 +555,8 @@
             if(periods.length)out.historyPeriods=periods;
             if(regions.length)out.regionRules=regions;
             out.modVisuals=G.ModManifest.pick(rules,'map','town');
-            if(rules['agriculture.soilExponent'])out.soilExponent=Number(rules['agriculture.soilExponent']);
-            if(rules['agriculture.irrigation'])out.irrigationGain=Number(rules['agriculture.irrigation']);
-            if(rules['settlement.floodPenalty'])out.floodPenalty=Number(rules['settlement.floodPenalty']);
-            if(rules['cities.capitalWeight'])out.capitalWeight=Number(rules['cities.capitalWeight']);
-            if(rules['cities.metroWeight'])out.metroWeight=Number(rules['cities.metroWeight']);
-            if(rules['cities.townWeight'])out.townWeight=Number(rules['cities.townWeight']);
-            if(rules['population.foodDaily'])out.foodDaily=Number(rules['population.foodDaily']);
-            if(rules['population.habitatExponent'])out.habitatExponent=Number(rules['population.habitatExponent']);
-            if(rules['wonders.frequency'])out.wonderFrequency=Number(rules['wonders.frequency']);
-            if(rules['wonders.survival'])out.wonderRetention=Number(rules['wonders.survival']);
-            if(rules['water.channelThreshold'])out.channelThreshold=Number(rules['water.channelThreshold']);
-            if(rules['geology.plateSpeed'])out.plateSpeed=Number(rules['geology.plateSpeed']);
-            if(rules['climate.tropicalEdge'])out.tropicalEdge=Number(rules['climate.tropicalEdge']);
-            if(rules['climate.polarEdge'])out.polarEdge=Number(rules['climate.polarEdge']);
-            if(rules['history.birthRate'])out.birthMultiplier=Number(rules['history.birthRate']);
-            if(rules['culture.assimilation'])out.assimilationMultiplier=Number(rules['culture.assimilation']);
-            if(rules['religion.spread'])out.spreadMultiplier=Number(rules['religion.spread']);
-            if(rules['history.policyInterval'])out.policyInterval=Number(rules['history.policyInterval']);
-            if(rules['town.density'])out.builtDensity=Number(rules['town.density']);
-            if(rules['town.blockLength'])out.blockLength=Number(rules['town.blockLength']);
-            if(rules['town.blockDepth'])out.blockDepth=Number(rules['town.blockDepth']);
-            if(rules['town.grid'])out.gridWeight=Number(rules['town.grid']);
-            if(rules['history.revolt'])out.revoltMultiplier=Number(rules['history.revolt']);
-            if(rules['history.famine'])out.famineMultiplier=Number(rules['history.famine']);
-            if(rules['works.frequency'])out.projectFrequency=Number(rules['works.frequency']);
-            if(rules['works.duration'])out.projectDuration=Number(rules['works.duration']);
-            if(rules['works.burden'])out.projectBurden=Number(rules['works.burden']);
-            if(rules['politics.empireSize'])out.empireSize=Number(rules['politics.empireSize']);
-            if(rules['politics.republicStage'])out.republicStage=Number(rules['politics.republicStage']);
-            if(rules['history.unrest'])out.unrestThreshold=Number(rules['history.unrest']);
-            if(rules['agriculture.yield'])out.foodMultiplier=Number(rules['agriculture.yield']);
-            if(rules['cities.urbanShare'])out.urbanShare=Number(rules['cities.urbanShare']);
-            if(rules['roads.level'])out.transport=Number(rules['roads.level']);
+            // Catalog-driven: one row per channel in ModManifest.CHANNELS.
+            G.ModManifest.applyChannels(rules,out);
         }
         return out;
     }

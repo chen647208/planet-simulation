@@ -374,3 +374,28 @@ test('history periods: ordered, adjacent ranges accepted, overlaps and malformed
     for(const change of [{from:-5},{from:1400},{until:2.5},{target:'constructor'},{label:'<img>'},{value:20},{script:true}])
         assert.throws(()=>M.validate(mod('bad',{periods:[{...period,...change}]})));
 });
+
+test('channel catalog: set channels land on cfg, absent channels stay absent',()=>{
+    const M=env.ModManifest,G={ModManifest:M,HumanRules:{VERSION:1},Military:{validateRules:()=>({})}};
+    vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../site/engine/app/config.js'),'utf8'),{window:G,URLSearchParams});
+    const st=G.Config.defaults();
+    assert.equal(G.Config.toCfg(st).tropicalEdge,undefined);
+    const cfg=G.Config.toCfg({...st,modSnapshot:[mod('edges',{rules:{'climate.tropicalEdge':'38'}})]});
+    assert.equal(cfg.tropicalEdge,38);
+    assert.equal(cfg.polarEdge,undefined);
+    assert.throws(()=>M.validate(mod('bad',{rules:{'climate.tropicalEdge':'50'}})));
+});
+
+test('channel catalog: a multiply channel scales the questionnaire-derived cfg value',()=>{
+    const M=env.ModManifest,G={ModManifest:M,HumanRules:{VERSION:1},Military:{validateRules:()=>({})}};
+    vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../site/engine/app/config.js'),'utf8'),{window:G,URLSearchParams});
+    const st=G.Config.defaults(); st.a.lakes='A'; // questionnaire lakeFactor = 0.45
+    const cfg=G.Config.toCfg({...st,modSnapshot:[mod('lakes',{rules:{'water.lakeFactor':'2'}})]});
+    assert.equal(cfg.lakeFactor,0.9);
+    assert.equal(G.Config.toCfg(st).lakeFactor,0.45);
+    assert.throws(()=>M.validate(mod('bad',{rules:{'water.lakeFactor':'5'}})));
+    const target={lakeFactor:1.1};
+    M.applyChannels({},target);
+    assert.equal(target.lakeFactor,1.1);
+    assert.ok(M.CHANNELS.some(c=>c.key==='water.lakeFactor'&&c.mode==='multiply'));
+});

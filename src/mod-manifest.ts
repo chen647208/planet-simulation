@@ -31,44 +31,52 @@
     const numeric=(label:string,min:number,max:number,integer=false):ModSpec=>({
         scope:'wizard',type:'number',label,validate:v=>/^[0-9]{1,8}(?:[.][0-9]{1,6})?$/.test(v)&&+v>=min&&+v<=max&&(!integer||Number.isInteger(+v))
     });
-    const SCHEMA:Readonly<Record<string,ModSpec>> = Object.freeze({
-        'agriculture.soilExponent':{...numeric('土壤敏感度',0.1,3),scope:'simulation'},
-        'agriculture.irrigation':{...numeric('灌溉增益',0,4),scope:'simulation'},
-        'settlement.floodPenalty':{...numeric('泛滥惩罚',0,1),scope:'simulation'},
-        'cities.capitalWeight':{...numeric('首都吸引力',0.1,6),scope:'simulation'},
-        'cities.metroWeight':{...numeric('大都会权重',0.1,10),scope:'simulation'},
-        'cities.townWeight':{...numeric('城镇权重',0.1,5),scope:'simulation'},
-        'population.foodDaily':{...numeric('每日能量需求',1000,5000),scope:'simulation'},
-        'population.habitatExponent':{...numeric('宜居敏感度',0.1,3),scope:'simulation'},
-        'wonders.frequency':{...numeric('奇观生成倍率',0.1,3),scope:'simulation'},
-        'wonders.survival':{...numeric('奇观留存倍率',0,2),scope:'simulation'},
-        'water.channelThreshold':{...numeric('河道流量阈值倍率',0.5,3),scope:'simulation'},
-        'geology.plateSpeed':{...numeric('板块运动倍率',0.2,3),scope:'simulation'},
-        'climate.tropicalEdge':{...numeric('热带环流边界纬度',18,42),scope:'simulation'},
-        'climate.polarEdge':{...numeric('极地环流边界纬度',44,74),scope:'simulation'},
-        'history.birthRate':{...numeric('出生倍率',0,1.5),scope:'simulation'},
-        'culture.assimilation':{...numeric('文化同化倍率',0,3),scope:'simulation'},
-        'religion.spread':{...numeric('信仰传播倍率',0,3),scope:'simulation'},
-        'history.policyInterval':{...numeric('多物种政策评估周期',10,200,true),scope:'simulation'},
-        'town.density':{...numeric('建成区密度倍率',0.5,2),scope:'simulation'},
-        'town.blockLength':{...numeric('街区长度倍率',0.65,1.8),scope:'simulation'},
-        'town.blockDepth':{...numeric('街区纵深倍率',0.65,1.8),scope:'simulation'},
-        'town.grid':{...numeric('网格路网权重',0,1),scope:'simulation'},
-        'history.revolt':{...numeric('动乱概率倍率',0,2),scope:'simulation'},
-        'history.famine':{...numeric('饥荒触发倍率',0,2),scope:'simulation'},
-        'works.frequency':{...numeric('工程开工概率倍率',0,3),scope:'simulation'},
-        'works.duration':{...numeric('施工年限倍率',0.25,4),scope:'simulation'},
-        'works.burden':{...numeric('工程劳役压力倍率',0,3),scope:'simulation'},
-        'politics.empireSize':{...numeric('帝国基础规模门槛',5,100,true),scope:'simulation'},
-        'politics.republicStage':{...numeric('首都革命所需发展阶段',3,8,true),scope:'simulation'},
-        'history.unrest':{...numeric('动乱阈值倍率',0.5,1.5),scope:'simulation'},
-        'agriculture.yield':{...numeric('农业产能倍率',0.25,4),scope:'simulation'},
-        'cities.urbanShare':{...numeric('城镇人口分配比例',0.01,0.95),scope:'simulation'},
-        'roads.level':{...numeric('交通等级',0,2,true),scope:'simulation'},
-        workScale:{scope:'poi',label:'工程规模',type:'enum',validate:v=>['off','modest','normal','grand'].includes(v)},
-        wonderDensity:{scope:'poi',label:'奇观密度',type:'enum',validate:v=>['sparse','normal','rich'].includes(v)},
-        wonderSurvival:{scope:'poi',label:'奇观留存',type:'enum',validate:v=>['low','normal','high'].includes(v)},
-        wonderMyth:{scope:'poi',label:'奇观叙事',type:'enum',validate:v=>['realistic','legend','fantasy'].includes(v)},
+    // One catalog row per simulation channel: validation, cfg naming and
+    // application all derive from this single table (prototype, see docs).
+    type Channel = Readonly<{key:string;cfg:string;label:string;min:number;max:number;integer?:boolean;mode:'set'|'multiply'}>;
+    const CHANNELS: readonly Channel[] = Object.freeze(([
+        {key:'agriculture.soilExponent',cfg:'soilExponent',label:'土壤敏感度',min:0.1,max:3,mode:'set'},
+        {key:'agriculture.irrigation',cfg:'irrigationGain',label:'灌溉增益',min:0,max:4,mode:'set'},
+        {key:'settlement.floodPenalty',cfg:'floodPenalty',label:'泛滥惩罚',min:0,max:1,mode:'set'},
+        {key:'cities.capitalWeight',cfg:'capitalWeight',label:'首都吸引力',min:0.1,max:6,mode:'set'},
+        {key:'cities.metroWeight',cfg:'metroWeight',label:'大都会权重',min:0.1,max:10,mode:'set'},
+        {key:'cities.townWeight',cfg:'townWeight',label:'城镇权重',min:0.1,max:5,mode:'set'},
+        {key:'population.foodDaily',cfg:'foodDaily',label:'每日能量需求',min:1000,max:5000,mode:'set'},
+        {key:'population.habitatExponent',cfg:'habitatExponent',label:'宜居敏感度',min:0.1,max:3,mode:'set'},
+        {key:'wonders.frequency',cfg:'wonderFrequency',label:'奇观生成倍率',min:0.1,max:3,mode:'set'},
+        {key:'wonders.survival',cfg:'wonderRetention',label:'奇观留存倍率',min:0,max:2,mode:'set'},
+        {key:'water.channelThreshold',cfg:'channelThreshold',label:'河道流量阈值倍率',min:0.5,max:3,mode:'set'},
+        {key:'water.lakeFactor',cfg:'lakeFactor',label:'湖泊系数倍率',min:0.1,max:4,mode:'multiply'},
+        {key:'geology.plateSpeed',cfg:'plateSpeed',label:'板块运动倍率',min:0.2,max:3,mode:'set'},
+        {key:'climate.tropicalEdge',cfg:'tropicalEdge',label:'热带环流边界纬度',min:18,max:42,mode:'set'},
+        {key:'climate.polarEdge',cfg:'polarEdge',label:'极地环流边界纬度',min:44,max:74,mode:'set'},
+        {key:'history.birthRate',cfg:'birthMultiplier',label:'出生倍率',min:0,max:1.5,mode:'set'},
+        {key:'culture.assimilation',cfg:'assimilationMultiplier',label:'文化同化倍率',min:0,max:3,mode:'set'},
+        {key:'religion.spread',cfg:'spreadMultiplier',label:'信仰传播倍率',min:0,max:3,mode:'set'},
+        {key:'history.policyInterval',cfg:'policyInterval',label:'多物种政策评估周期',min:10,max:200,integer:true,mode:'set'},
+        {key:'town.density',cfg:'builtDensity',label:'建成区密度倍率',min:0.5,max:2,mode:'set'},
+        {key:'town.blockLength',cfg:'blockLength',label:'街区长度倍率',min:0.65,max:1.8,mode:'set'},
+        {key:'town.blockDepth',cfg:'blockDepth',label:'街区纵深倍率',min:0.65,max:1.8,mode:'set'},
+        {key:'town.grid',cfg:'gridWeight',label:'网格路网权重',min:0,max:1,mode:'set'},
+        {key:'history.revolt',cfg:'revoltMultiplier',label:'动乱概率倍率',min:0,max:2,mode:'set'},
+        {key:'history.famine',cfg:'famineMultiplier',label:'饥荒触发倍率',min:0,max:2,mode:'set'},
+        {key:'works.frequency',cfg:'projectFrequency',label:'工程开工概率倍率',min:0,max:3,mode:'set'},
+        {key:'works.duration',cfg:'projectDuration',label:'施工年限倍率',min:0.25,max:4,mode:'set'},
+        {key:'works.burden',cfg:'projectBurden',label:'工程劳役压力倍率',min:0,max:3,mode:'set'},
+        {key:'politics.empireSize',cfg:'empireSize',label:'帝国基础规模门槛',min:5,max:100,integer:true,mode:'set'},
+        {key:'politics.republicStage',cfg:'republicStage',label:'首都革命所需发展阶段',min:3,max:8,integer:true,mode:'set'},
+        {key:'history.unrest',cfg:'unrestThreshold',label:'动乱阈值倍率',min:0.5,max:1.5,mode:'set'},
+        {key:'agriculture.yield',cfg:'foodMultiplier',label:'农业产能倍率',min:0.25,max:4,mode:'set'},
+        {key:'cities.urbanShare',cfg:'urbanShare',label:'城镇人口分配比例',min:0.01,max:0.95,mode:'set'},
+        {key:'roads.level',cfg:'transport',label:'交通等级',min:0,max:2,integer:true,mode:'set'},
+    ] as Channel[]).map(c => Object.freeze(c)));
+    const SCHEMA:Readonly<Record<string,ModSpec>> = Object.freeze(Object.assign(
+        Object.fromEntries(CHANNELS.map(c => [c.key,{...numeric(c.label,c.min,c.max,c.integer),scope:'simulation'}])),
+        {
+        workScale:{scope:'poi',label:'工程规模',type:'enum',validate:(v:string)=>['off','modest','normal','grand'].includes(v)},
+        wonderDensity:{scope:'poi',label:'奇观密度',type:'enum',validate:(v:string)=>['sparse','normal','rich'].includes(v)},
+        wonderSurvival:{scope:'poi',label:'奇观留存',type:'enum',validate:(v:string)=>['low','normal','high'].includes(v)},
+        wonderMyth:{scope:'poi',label:'奇观叙事',type:'enum',validate:(v:string)=>['realistic','legend','fantasy'].includes(v)},
         'north.areaPercent':numeric('北极大陆占比',.5,10),
         'south.areaPercent':numeric('南极大陆占比',.5,10),
         'star.solarConstantWm2':numeric('辐照度',800,1800),
@@ -96,7 +104,7 @@
         marker: {scope:'map',label:'地图图标',type:'bitmap',validate:(v:string) => /^[01]{81}$/.test(v),
             normalize:(v:unknown) => Array.isArray(v) && v.length===9 && v.every(row=>typeof row==='string' && /^[01]{9}$/.test(row)) ? v.join('') : v},
         'preset.*': {scope:'wizard',label:'预设',type:'choice',validate:(v:string) => /^[a-zA-Z0-9.]{1,24}$/.test(v)}
-    });
+        }));
     for (const spec of Object.values(SCHEMA)) Object.freeze(spec);
     function describe(name:string):ModSpec|undefined {
         if (/^preset\.[a-zA-Z]{1,32}$/.test(name)) return SCHEMA['preset.*'];
@@ -105,6 +113,20 @@
     const capabilities = () => Object.freeze(Object.keys(SCHEMA));
     function pick(rules:ModRules,...scopes:string[]) {
         return Object.fromEntries(Object.entries(rules).filter(([k]) => scopes.includes(describe(k)?.scope ?? "")));
+    }
+    // Apply catalog channels onto a cfg-shaped target. 'set' overwrites the
+    // field; 'multiply' scales the field's existing (questionnaire-derived) value.
+    function applyChannels(rules:ModRules, target:Record<string,unknown>):void{
+        for(const c of CHANNELS){
+            const raw=rules[c.key];
+            if(raw===undefined)continue;
+            check(describe(c.key)?.validate(raw),'无效数值 '+c.key);
+            const value=Number(raw);
+            if(c.mode==='multiply'){
+                const base=target[c.cfg];
+                target[c.cfg]=(typeof base==='number'&&Number.isFinite(base)?base:1)*value;
+            }else target[c.cfg]=value;
+        }
     }
     // World summary API v1. Only named numbers cross the boundary.
     const collections = Object.freeze(['cities','countries','provinces','cultures','languages','religions',
@@ -491,5 +513,5 @@
             ? Object.fromEntries(Object.keys(v).sort().map(k => [k,v[k]])) : v);
         return stable(a) === stable(b);
     }
-    Object.assign(G, {ModManifest: Object.freeze({ SCHEMA, plan, settings, inputs, scopes, evaluate, capabilities, describe, pick, analyze, restore, equivalent, validate, parse, resolve, compile, unpack, presets })});
+    Object.assign(G, {ModManifest: Object.freeze({ SCHEMA, CHANNELS, applyChannels, plan, settings, inputs, scopes, evaluate, capabilities, describe, pick, analyze, restore, equivalent, validate, parse, resolve, compile, unpack, presets })});
 })(globalThis);
