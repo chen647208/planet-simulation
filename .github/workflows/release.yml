@@ -158,9 +158,9 @@ jobs:
             dist/planet-server-*
             dist/sha256sums.txt
 
-  # 桌面窗口版（docs/packaging.md §7 转化条件 a）：desktop/ 的 Wails 壳内嵌同版本 planet-server，
-  # 只换窗口形态、来源与数据仓库同浏览器版。窗口库要调本系统原生库，不能像上面那样在一台
-  # Linux 机器上交叉编译 6 个目标，故每个目标用本系统 runner 原生构建（开源仓库免费额度）。
+  # 桌面窗口版（docs/packaging.md §7 转化条件 a）：server-go 的 window 变体与 planet-server
+  # 同进程，窗口只换形态、来源与数据仓库同浏览器版。窗口库要调本系统原生库，不能像上面那样
+  # 在一台 Linux 机器上交叉编译 6 个目标，故每个目标用本系统 runner 原生构建（开源仓库免费额度）。
   # 覆盖范围与 Go 版一致：windows/darwin(macos)/linux × amd64/arm64。
   desktop-window:
     name: Build desktop window (${{ matrix.goos }}/${{ matrix.goarch }})
@@ -206,10 +206,10 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Set up Go (desktop module version)
+      - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version-file: desktop/go.mod
+          go-version-file: go.mod
           cache: false
 
       - name: Set up Node.js
@@ -248,42 +248,37 @@ jobs:
           name: payload-embed
           path: server-go
 
-      - name: Build embedded planet-server for this target
+      - name: Prepare embedded payload manifest for this target
         shell: bash
         run: |
           set -euo pipefail
           # payload-manifest.json 按目标生成（os/arch 不同），必须在本步先写出再以 payload 标签构建，
           # 否则 go:embed 找不到清单文件直接失败（第一轮试打包的红因即在于此）。
-          mkdir -p desktop/sidecar dist-desktop
+          mkdir -p dist-desktop
           node scripts/write-manifest.cjs --channel desktop-single --os "${{ matrix.mos }}" --arch "${{ matrix.goarch }}" \
             --payload-info server-go/payload-info.json --out server-go/payload-manifest.json
           node scripts/verify-package.cjs --site server-go/payload --manifest server-go/payload-manifest.json
-          CGO_ENABLED=0 GOOS="${{ matrix.goos }}" GOARCH="${{ matrix.goarch }}" go build -tags payload -trimpath \
-            -ldflags "-s -w -X main.AppVersion=${VERSION} -X main.Build=${BUILD}" \
-            -o desktop/sidecar/planet-server.bin ./server-go
-          test -s desktop/sidecar/planet-server.bin
 
-      - name: Build desktop window binary
+      - name: Build desktop window binary (server-go window variant)
         shell: bash
-        working-directory: desktop
         env:
           CGO_ENABLED: "1"
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
         run: |
           set -euo pipefail
-          TAGS="production embedsidecar"
+          TAGS="window payload production"
           if [ "${{ matrix.goos }}" = "linux" ]; then TAGS="$TAGS webkit2_41"; fi
-          LDFLAGS="-s -w -X main.AppVersion=${VERSION}"
+          LDFLAGS="-s -w -X main.AppVersion=${VERSION} -X main.Build=${BUILD}"
           if [ "${{ matrix.goos }}" = "windows" ]; then LDFLAGS="-H windowsgui $LDFLAGS"; fi
           if [ -n "${{ matrix.cgoarch }}" ]; then
             export CGO_CFLAGS="-arch ${{ matrix.cgoarch }}"
             export CGO_LDFLAGS="-arch ${{ matrix.cgoarch }}"
           fi
           go build -tags "$TAGS" -trimpath -ldflags "$LDFLAGS" \
-            -o "../dist-desktop/planet-app-${VERSION}-${{ matrix.mos }}-${{ matrix.goarch }}${{ matrix.ext }}" .
-          test -s "../dist-desktop/planet-app-${VERSION}-${{ matrix.mos }}-${{ matrix.goarch }}${{ matrix.ext }}"
-          (cd ../dist-desktop && sha256sum "planet-app-${VERSION}-${{ matrix.mos }}-${{ matrix.goarch }}${{ matrix.ext }}" > "sha256sums-desktop-window-${{ matrix.mos }}-${{ matrix.goarch }}.txt")
+            -o "dist-desktop/planet-app-${VERSION}-${{ matrix.mos }}-${{ matrix.goarch }}${{ matrix.ext }}" ./server-go
+          test -s "dist-desktop/planet-app-${VERSION}-${{ matrix.mos }}-${{ matrix.goarch }}${{ matrix.ext }}"
+          (cd dist-desktop && sha256sum "planet-app-${VERSION}-${{ matrix.mos }}-${{ matrix.goarch }}${{ matrix.ext }}" > "sha256sums-desktop-window-${{ matrix.mos }}-${{ matrix.goarch }}.txt")
 
       - name: Upload workflow artifact (manual-run verification)
         uses: actions/upload-artifact@v4
