@@ -1,4 +1,0 @@
-# 内嵌服务端二进制与本地构建产物不入库；发布时由流水线生成。
-sidecar/planet-server.bin
-planet-app
-planet-app.exe
