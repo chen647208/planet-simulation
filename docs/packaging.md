@@ -118,7 +118,7 @@ Go 版（分发级）与 Python 版（开发级）都必须满足：
 ### 7.1 转化条件 (a) 的落地：桌面窗口版（`desktop/`）
 
 - 形态：`desktop/` 的 Wails 壳内嵌同版本 payload 单文件版 `planet-server`，启动时释放并以 `--no-browser` 拉起它，读出它打印的 `http://127.0.0.1:<端口>/?v=<版本>` 地址，窗口跳到该地址；服务端、自解压、端口复用与原生数据接口行为与浏览器版完全一致，来源（协议+主机+端口）相同，**存档仓库与浏览器版互通**，关窗只收掉自己拉起的进程（复用已运行实例时不杀对方）。
-- 覆盖与桌面单文件一致：`planet-app-<version>-<os>-<arch>[.exe]`，Windows/macOS/Linux × amd64/arm64。窗口库要调本系统原生库，六个目标各自在对应系统的发布 runner 上原生构建（Linux 额外需要 GTK3 与 WebKitGTK 4.1 开发包，构建标签 `webkit2_41`）。
+- 覆盖与桌面单文件一致：`planet-app-<version>-<os>-<arch>[.exe]`，Windows/macOS/Linux × amd64/arm64。窗口库要调本系统原生库，六个目标各自在对应系统的发布 runner 上原生构建（Linux 额外需要 GTK3 与 WebKitGTK 4.1 开发包，构建标签 `webkit2_41`）。payload（`site/` 副本）只由桌面包 job 构建一次并以工件传给六个窗口 job；各 job 按自己目标补生成 `payload-manifest.json`（`prepare:single` 只产 payload 与 `payload-info.json`，清单不在其中，缺它 `go:embed` 会直接失败）。
 - 运行时依赖系统 WebView：Windows 需 WebView2 Evergreen Runtime（Win11 自带），macOS 用 WKWebView（系统自带），Linux 需 GTK3 + WebKitGTK 4.1 运行时。缺运行时时的用户可见表现与各系统原生应用一致（窗口出不来），发布说明须如实写明，不得把“少了系统组件”描述成数据问题。
 - 未验证事项（发布前须在对应系统真机补验）：macOS 的 WKWebView 与 Linux WebKitGTK 上三维地球/WebGL、Worker、WASM 的实际渲染与性能；Windows 旧系统缺 WebView2 运行时时的提示路径。Linux 已在本机完成端到端冒烟（开窗、引导跳转、7 关键文件与数据接口 200、关窗收服务进程）。
 - `windows/desktop/` 的 C# WebView2 原型与它那条重构分支就此冻结在原型范围：窗口版正式路线以 `desktop/` 为准，它不再是转化对象，不为其新增第二套 payload 或版本体系。
