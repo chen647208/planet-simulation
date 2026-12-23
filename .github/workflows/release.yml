@@ -61,6 +61,18 @@ jobs:
           node scripts/verify-package.cjs
           npm run prepare:single
 
+      # payload（site 副本 + payload-info.json）只在上面构建一次，传给 desktop-window 的
+      # 六个原生 job 复用，避免每台机器重跑 npm ci/全量构建/WASM（慢且易因环境差异失败）。
+      # payload-manifest.json 按目标不同（os/arch），由各窗口 job 下载后自行生成，不在此传。
+      - name: Upload embedded payload for desktop-window job
+        uses: actions/upload-artifact@v4
+        with:
+          name: payload-embed
+          path: |
+            server-go/payload
+            server-go/payload-info.json
+          retention-days: 1
+
       - name: Build per-platform packages
         shell: bash
         run: |
@@ -152,6 +164,7 @@ jobs:
   # 覆盖范围与 Go 版一致：windows/darwin(macos)/linux × amd64/arm64。
   desktop-window:
     name: Build desktop window (${{ matrix.goos }}/${{ matrix.goarch }})
+    needs: desktop-packages
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     strategy:
@@ -197,17 +210,12 @@ jobs:
         uses: actions/setup-go@v5
         with:
           go-version-file: desktop/go.mod
+          cache: false
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 20
-          cache: npm
-
-      - name: Set up Rust
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: wasm32-unknown-unknown
 
       - name: Install Linux WebKitGTK dependencies
         if: matrix.goos == 'linux'
@@ -234,16 +242,22 @@ jobs:
           echo "BUILD=$(printf '%s' "$VERSION" | tr -cd '0-9')" >> "$GITHUB_ENV"
           echo "version OK: $VERSION"
 
-      - name: Build payload and embedded planet-server
+      - name: Download embedded payload (built once by desktop-packages)
+        uses: actions/download-artifact@v4
+        with:
+          name: payload-embed
+          path: server-go
+
+      - name: Build embedded planet-server for this target
         shell: bash
         run: |
           set -euo pipefail
-          npm ci
-          npm run build:all
-          npm run build:wasm
-          node scripts/verify-package.cjs
-          npm run prepare:single
+          # payload-manifest.json 按目标生成（os/arch 不同），必须在本步先写出再以 payload 标签构建，
+          # 否则 go:embed 找不到清单文件直接失败（第一轮试打包的红因即在于此）。
           mkdir -p desktop/sidecar dist-desktop
+          node scripts/write-manifest.cjs --channel desktop-single --os "${{ matrix.mos }}" --arch "${{ matrix.goarch }}" \
+            --payload-info server-go/payload-info.json --out server-go/payload-manifest.json
+          node scripts/verify-package.cjs --site server-go/payload --manifest server-go/payload-manifest.json
           CGO_ENABLED=0 GOOS="${{ matrix.goos }}" GOARCH="${{ matrix.goarch }}" go build -tags payload -trimpath \
             -ldflags "-s -w -X main.AppVersion=${VERSION} -X main.Build=${BUILD}" \
             -o desktop/sidecar/planet-server.bin ./server-go
