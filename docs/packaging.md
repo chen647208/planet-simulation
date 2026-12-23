@@ -9,7 +9,8 @@
 | **桌面主线** | Go 单文件（自解压）`planet-server[.exe]` | 桌面官方默认渠道：下载一个文件双击即用，免解压、免安装 | 已实现：发布工作流构建时内嵌 payload，启动时按版本自解压（见 §5） |
 | **桌面完整包（备用）** | ZIP：`planet-server[.exe]` + `site/` + `manifest.json` | 可检查、可替换单个数据文件、便于归档留底的备用渠道 | 已由 `.github/workflows/release.yml` 自动构建（六目标） |
 | **Android** | APK（Gradle/WebView 容器） | 移动渠道：同一份 payload、同源数据说明；固定默认双向感应横屏（`sensorLandscape`） | 手工/正式渠道，版本、默认横屏配置与 manifest 须与主线一致 |
-| **WebView2 桌面原型** | `windows/desktop/` C# 壳 | 实验渠道：不进正式发布；转化条件见 §7 | 原型，未接入发布工作流 |
+| **桌面窗口版** | `desktop/` Wails 窗口壳（内嵌同版本 `planet-server`） | 桌面窗口渠道：下载一个文件双击开自己的窗口，不跳系统浏览器；与浏览器版同源、存档互通 | 已实现首版（Linux 本地端到端验证；Win/macOS 待发布流水线真机验证，见 §7） |
+| **WebView2 桌面原型** | `windows/desktop/` C# 壳 | 实验渠道：不进正式发布；转化条件见 §7 | 原型，未接入发布工作流（窗口版正式路线改为 `desktop/`，本原型保留不动） |
 | **Python 本地服务** | `windows/server.py` | 仅开发入口（无 Go/Rust 环境时调试构建产物），不是分发渠道 | 保留，行为与 Go 版保持基本一致，不进任何发布包 |
 
 手工制作的 Windows 便携 ZIP（启动器 `.cmd` 一类）就此取消，Windows 桌面以自动打的完整包/单文件为准。
@@ -30,7 +31,7 @@
   "app": "planet-simulation",
   "version": "1.7.0.5",
   "build": "1705",
-  "channel": "desktop-single | desktop-zip | android | webview2-lab",
+  "channel": "desktop-single | desktop-zip | desktop-window | android | webview2-lab",
   "os": "windows | macos | linux | android",
   "arch": "amd64 | arm64 | none",
   "entry": "index.html",
@@ -114,6 +115,14 @@ Go 版（分发级）与 Python 版（开发级）都必须满足：
 - 转化条件（二选一才进正式发布）：(a) 改为启动同一 Go 后端（自解压 payload 或本地服务），只替换窗口形态，来源与数据仓库同浏览器版；(b) 维持虚拟主机形态但接入同一 payload/manifest/版本校验，并补齐自动构建产物与更新说明。
 - 在转化完成前，WebView2 的改动只做原型范围内的修复，不为其新增第二套 payload 或第二套版本体系。
 
+### 7.1 转化条件 (a) 的落地：桌面窗口版（`desktop/`）
+
+- 形态：`desktop/` 的 Wails 壳内嵌同版本 payload 单文件版 `planet-server`，启动时释放并以 `--no-browser` 拉起它，读出它打印的 `http://127.0.0.1:<端口>/?v=<版本>` 地址，窗口跳到该地址；服务端、自解压、端口复用与原生数据接口行为与浏览器版完全一致，来源（协议+主机+端口）相同，**存档仓库与浏览器版互通**，关窗只收掉自己拉起的进程（复用已运行实例时不杀对方）。
+- 覆盖与桌面单文件一致：`planet-app-<version>-<os>-<arch>[.exe]`，Windows/macOS/Linux × amd64/arm64。窗口库要调本系统原生库，六个目标各自在对应系统的发布 runner 上原生构建（Linux 额外需要 GTK3 与 WebKitGTK 4.1 开发包，构建标签 `webkit2_41`）。
+- 运行时依赖系统 WebView：Windows 需 WebView2 Evergreen Runtime（Win11 自带），macOS 用 WKWebView（系统自带），Linux 需 GTK3 + WebKitGTK 4.1 运行时。缺运行时时的用户可见表现与各系统原生应用一致（窗口出不来），发布说明须如实写明，不得把“少了系统组件”描述成数据问题。
+- 未验证事项（发布前须在对应系统真机补验）：macOS 的 WKWebView 与 Linux WebKitGTK 上三维地球/WebGL、Worker、WASM 的实际渲染与性能；Windows 旧系统缺 WebView2 运行时时的提示路径。Linux 已在本机完成端到端冒烟（开窗、引导跳转、7 关键文件与数据接口 200、关窗收服务进程）。
+- `windows/desktop/` 的 C# WebView2 原型与它那条重构分支就此冻结在原型范围：窗口版正式路线以 `desktop/` 为准，它不再是转化对象，不为其新增第二套 payload 或版本体系。
+
 ## 8. Python 服务规则（冻结为开发入口）
 
 - 保留 `windows/server.py` 作为无 Go 环境时的源码运行与调试入口，参数与行为契约按 §6；发布流程的验证步骤可用它辅助，但任何发布包不包含 Python 服务。
@@ -137,7 +146,8 @@ Go 版（分发级）与 Python 版（开发级）都必须满足：
 | 统一校验脚本（§9 第 4 项，`scripts/verify-package.cjs`） | 已实现（7 关键文件、全位点版本一致、5 HTML + 2 Worker 依赖、全链路缓存戳、manifest 与 payload 哈希、三表与 ABI 守门） |
 | Go 单文件自解压（§5；`-tags payload` 构建，`server-go/selfextract.go`） | 已实现并配单元测试（按版本哈希专属目录共存、25 端口探测复用同版/更新版、SemVer 预发布比较、提取锁退避、开发模式旁路） |
 | 发布工作流产出单文件渠道、取消手工 Windows ZIP | 已实现（`release.yml` 双渠道打包 + linux/amd64 单文件冒烟步骤）；手工 Windows ZIP 仅文档口径取消，工作流从未产出过 |
-| WebView2 转化（§7 条件） | 冻结，待原型维护者决定 |
+| WebView2 转化（§7 条件） | 条件 (a) 已由 `desktop/` 落地（拉起同一 Go 后端、只换窗口形态）；`windows/desktop/` C# 原型冻结不动 |
+| 桌面窗口版壳与流水线（§7.1；`desktop/` Wails 壳、`release.yml` desktop-window 六目标） | 已实现首版（Linux 本地端到端验证通过；Win/macOS 待 workflow_dispatch 试打包与真机补验） |
 
 ## 模组加载资源
 

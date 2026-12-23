@@ -145,3 +145,144 @@ jobs:
             dist/*.zip
             dist/planet-server-*
             dist/sha256sums.txt
+
+  # 桌面窗口版（docs/packaging.md §7 转化条件 a）：desktop/ 的 Wails 壳内嵌同版本 planet-server，
+  # 只换窗口形态、来源与数据仓库同浏览器版。窗口库要调本系统原生库，不能像上面那样在一台
+  # Linux 机器上交叉编译 6 个目标，故每个目标用本系统 runner 原生构建（开源仓库免费额度）。
+  # 覆盖范围与 Go 版一致：windows/darwin(macos)/linux × amd64/arm64。
+  desktop-window:
+    name: Build desktop window (${{ matrix.goos }}/${{ matrix.goarch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-latest
+            goos: windows
+            goarch: amd64
+            mos: windows
+            ext: .exe
+          - runner: windows-11-arm
+            goos: windows
+            goarch: arm64
+            mos: windows
+            ext: .exe
+          - runner: macos-latest
+            goos: darwin
+            goarch: arm64
+            mos: macos
+            ext: ""
+          - runner: macos-latest
+            goos: darwin
+            goarch: amd64
+            mos: macos
+            ext: ""
+            cgoarch: x86_64
+          - runner: ubuntu-24.04
+            goos: linux
+            goarch: amd64
+            mos: linux
+            ext: ""
+          - runner: ubuntu-24.04-arm
+            goos: linux
+            goarch: arm64
+            mos: linux
+            ext: ""
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go (desktop module version)
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: desktop/go.mod
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Install Linux WebKitGTK dependencies
+        if: matrix.goos == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev
+
+      - name: Resolve version
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${GITHUB_REF_TYPE:-}" = "tag" ]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+            APP_VERSION="$(sed -n "s/.*APP_VERSION = '\([^']*\)'.*/\1/p" src/ui/config.ts | head -1)"
+            if [ "$VERSION" != "$APP_VERSION" ]; then
+              echo "Tag 版本 ($VERSION) 与 src/ui/config.ts 的 APP_VERSION ($APP_VERSION) 不一致，拒绝打包。" >&2
+              exit 1
+            fi
+          else
+            VERSION="$(sed -n "s/.*APP_VERSION = '\([^']*\)'.*/\1/p" src/ui/config.ts | head -1)"
+          fi
+          test -n "$VERSION"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "BUILD=$(printf '%s' "$VERSION" | tr -cd '0-9')" >> "$GITHUB_ENV"
+          echo "version OK: $VERSION"
+
+      - name: Build payload and embedded planet-server
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm ci
+          npm run build:all
+          npm run build:wasm
+          node scripts/verify-package.cjs
+          npm run prepare:single
+          mkdir -p desktop/sidecar dist-desktop
+          CGO_ENABLED=0 GOOS="${{ matrix.goos }}" GOARCH="${{ matrix.goarch }}" go build -tags payload -trimpath \
+            -ldflags "-s -w -X main.AppVersion=${VERSION} -X main.Build=${BUILD}" \
+            -o desktop/sidecar/planet-server.bin ./server-go
+          test -s desktop/sidecar/planet-server.bin
+
+      - name: Build desktop window binary
+        shell: bash
+        working-directory: desktop
+        env:
+          CGO_ENABLED: "1"
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+        run: |
+          set -euo pipefail
+          TAGS="production embedsidecar"
+          if [ "${{ matrix.goos }}" = "linux" ]; then TAGS="$TAGS webkit2_41"; fi
+          LDFLAGS="-s -w -X main.AppVersion=${VERSION}"
+          if [ "${{ matrix.goos }}" = "windows" ]; then LDFLAGS="-H windowsgui $LDFLAGS"; fi
+          if [ -n "${{ matrix.cgoarch }}" ]; then
+            export CGO_CFLAGS="-arch ${{ matrix.cgoarch }}"
+            export CGO_LDFLAGS="-arch ${{ matrix.cgoarch }}"
+          fi
+          go build -tags "$TAGS" -trimpath -ldflags "$LDFLAGS" \
+            -o "../dist-desktop/planet-app-${VERSION}-${{ matrix.mos }}-${{ matrix.goarch }}${{ matrix.ext }}" .
+          test -s "../dist-desktop/planet-app-${VERSION}-${{ matrix.mos }}-${{ matrix.goarch }}${{ matrix.ext }}"
+          (cd ../dist-desktop && sha256sum "planet-app-${VERSION}-${{ matrix.mos }}-${{ matrix.goarch }}${{ matrix.ext }}" > "sha256sums-desktop-window-${{ matrix.mos }}-${{ matrix.goarch }}.txt")
+
+      - name: Upload workflow artifact (manual-run verification)
+        uses: actions/upload-artifact@v4
+        with:
+          name: planet-app-${{ matrix.mos }}-${{ matrix.goarch }}
+          path: dist-desktop/*
+          if-no-files-found: error
+
+      - name: Attach window package to the GitHub Release
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          fail_on_unmatched_files: true
+          files: |
+            dist-desktop/planet-app-*
+            dist-desktop/sha256sums-desktop-window-*.txt
